@@ -42,6 +42,20 @@ impl<'de> Deserialize<'de> for StringOrBool {
             {
                 Ok(StringOrBool::String(value.to_string()))
             }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(StringOrBool::None)
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(StringOrBool::None)
+            }
         }
 
         deserializer.deserialize_any(StringOrBoolVisitor)
