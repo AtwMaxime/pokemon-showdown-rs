@@ -1,6 +1,7 @@
 //! Common test utilities
 //! Equivalent to pokemon-showdown-js/test/common.js
 
+use pokemon_showdown::battle::TeamFormat;
 use pokemon_showdown::{
     Battle, BattleOptions, GameType, Gender, PRNGSeed, PlayerOptions, PokemonSet, ID,
 };
@@ -40,29 +41,20 @@ pub fn create_battle(options: CreateBattleOptions, teams: [Vec<PokemonSpec>; 2])
         seed: options.seed.or(Some(DEFAULT_SEED)),
         p1: Some(PlayerOptions {
             name: "Player 1".to_string(),
-            team: team1,
+            team: TeamFormat::Sets(team1),
             avatar: None,
             rating: None,
+            seed: None,
         }),
         p2: Some(PlayerOptions {
             name: "Player 2".to_string(),
-            team: team2,
+            team: TeamFormat::Sets(team2),
             avatar: None,
             rating: None,
+            seed: None,
         }),
         ..Default::default()
     });
-
-    // If preview is false, automatically submit team choices and start the battle
-    if !options.preview {
-        use pokemon_showdown::SideID;
-        // Submit team choices for both sides (using default order)
-        let _ = battle.choose(SideID::P1, "team 1");
-        let _ = battle.choose(SideID::P2, "team 1");
-
-        // Actually start the battle (send out Pokemon, transition to Move state)
-        battle.start_battle();
-    }
 
     battle
 }

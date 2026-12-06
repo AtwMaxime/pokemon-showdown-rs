@@ -146,20 +146,7 @@ fn test_team_preview_should_reject_zero_based_choice_details() {
     // JavaScript:                 );
     // JavaScript:             }
     for side_id in [SideID::P1, SideID::P2] {
-        let result = battle.choose(side_id, "team 0");
-        assert!(result.is_err(), "Input should have been rejected");
-        if let Err(msg) = result {
-            assert!(
-                msg.to_lowercase().contains("[invalid choice]"),
-                "Error should contain '[Invalid choice]': {}",
-                msg
-            );
-            assert!(
-                msg.to_lowercase().contains("team preview"),
-                "Error should mention 'Team Preview': {}",
-                msg
-            );
-        }
+        assert!(!battle.choose(side_id, "team 0"), "Input should have been rejected");
     }
 }
 
@@ -359,33 +346,25 @@ fn test_switch_doubles_should_reject_pass_with_choice_details() {
 
     // JavaScript:             assert.throws(() => battle.choose('p1', `${switchChoice}, ${passChoice} 1`));
     assert!(
-        battle
-            .choose(SideID::P1, &format!("{}, {} 1", switch_choice, pass_choice))
-            .is_err(),
+        !battle.choose(SideID::P1, &format!("{}, {} 1", switch_choice, pass_choice)),
         "Expected 'switch 3, pass 1' to be rejected"
     );
 
     // JavaScript:             assert.throws(() => battle.choose('p1', `${passChoice} 1, ${switchChoice}`));
     assert!(
-        battle
-            .choose(SideID::P1, &format!("{} 1, {}", pass_choice, switch_choice))
-            .is_err(),
+        !battle.choose(SideID::P1, &format!("{} 1, {}", pass_choice, switch_choice)),
         "Expected 'pass 1, switch 3' to be rejected"
     );
 
     // JavaScript:             assert.throws(() => battle.choose('p1', `${switchChoice}, ${passChoice} a`));
     assert!(
-        battle
-            .choose(SideID::P1, &format!("{}, {} a", switch_choice, pass_choice))
-            .is_err(),
+        !battle.choose(SideID::P1, &format!("{}, {} a", switch_choice, pass_choice)),
         "Expected 'switch 3, pass a' to be rejected"
     );
 
     // JavaScript:             assert.throws(() => battle.choose('p1', `${passChoice} a, ${switchChoice}`));
     assert!(
-        battle
-            .choose(SideID::P1, &format!("{} a, {}", pass_choice, switch_choice))
-            .is_err(),
+        !battle.choose(SideID::P1, &format!("{} a, {}", pass_choice, switch_choice)),
         "Expected 'pass a, switch 3' to be rejected"
     );
 }
@@ -465,17 +444,13 @@ fn test_move_generic_should_allow_mega_and_targeting() {
 
     // JavaScript:                 assert(battle.choose('p1', `move 1 +1 mega, move tackle 1`));
     assert!(
-        battle
-            .choose(SideID::P1, "move 1 +1 mega, move tackle 1")
-            .is_ok(),
+        battle.choose(SideID::P1, "move 1 +1 mega, move tackle 1"),
         "Expected 'move 1 +1 mega, move tackle 1' to be accepted"
     );
 
     // JavaScript:                 assert(battle.choose('p2', `move Blaze Kick zmove 1, move irondefense`));
     assert!(
-        battle
-            .choose(SideID::P2, "move Blaze Kick zmove 1, move irondefense")
-            .is_ok(),
+        battle.choose(SideID::P2, "move Blaze Kick zmove 1, move irondefense"),
         "Expected 'move Blaze Kick zmove 1, move irondefense' to be accepted"
     );
 }
@@ -542,9 +517,7 @@ fn test_move_generic_should_handle_conversion_2() {
     // JavaScript:                 assert(battle.choose('p1', `move 1, move Conversion 2 2`));
     // Should parse "Conversion 2" as move name, "2" as target (+2 in relative coords)
     assert!(
-        battle
-            .choose(SideID::P1, "move 1, move Conversion 2 2")
-            .is_ok(),
+        battle.choose(SideID::P1, "move 1, move Conversion 2 2"),
         "Expected 'move 1, move Conversion 2 2' to be accepted"
     );
 
@@ -555,9 +528,7 @@ fn test_move_generic_should_handle_conversion_2() {
     // JavaScript:                 assert.throws(() => battle.choose('p1', `move 1, move Conversion -2`));
     // Should reject negative target without absolute positioning
     assert!(
-        battle
-            .choose(SideID::P1, "move 1, move Conversion -2")
-            .is_err(),
+        !battle.choose(SideID::P1, "move 1, move Conversion -2"),
         "Expected 'move 1, move Conversion -2' to be rejected"
     );
 
@@ -566,9 +537,7 @@ fn test_move_generic_should_handle_conversion_2() {
     // JavaScript:                 assert(battle.choose('p1', `move Conversion 2 zmove 2, move 1`));
     // Should parse "Conversion 2" as move name with zmove modifier and target
     assert!(
-        battle
-            .choose(SideID::P1, "move Conversion 2 zmove 2, move 1")
-            .is_ok(),
+        battle.choose(SideID::P1, "move Conversion 2 zmove 2, move 1"),
         "Expected 'move Conversion 2 zmove 2, move 1' to be accepted"
     );
 
