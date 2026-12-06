@@ -125,11 +125,6 @@ impl Side {
     // 	}
     //
     pub fn choose(&mut self, battle: &mut Battle, input: &str) -> Result<bool, String> {
-        // JS: if (!this.requestState) {
-        //     return this.emitChoiceError(
-        //         this.battle.ended ? `Can't do anything: The game is over` : `Can't do anything: It's not your turn`
-        //     );
-        // }
         if self.request_state == RequestState::None {
             let msg = if battle.ended {
                 "Can't do anything: The game is over".to_string()
@@ -139,135 +134,177 @@ impl Side {
             return Err(msg);
         }
 
-        // Parse and execute choice commands
-        let parts: Vec<&str> = input.split_whitespace().collect();
-        if parts.is_empty() {
+        // JS: if (this.choice.cantUndo) return this.emitChoiceError(...)
+        if self.choice.cant_undo {
+            return Err(
+                "Can't undo: A trapping/disabling effect would cause undo to leak information".to_string(),
+            );
+        }
+
+        // JS: this.clearChoice();
+        // Every call is a complete choice. Without this, a rejected choice left its
+        // partial actions behind and the next attempt was appended to them.
+        self.clear_choice(battle.request_state);
+
+        let input = input.trim();
+        if input.is_empty() {
             return Err("Empty choice".to_string());
         }
 
-        match parts[0] {
+        // JS: const choiceStrings = (input.startsWith('team ') ? [input] : input.split(','));
+        let choice_strings: Vec<&str> = if input.starts_with("team ") {
+            vec![input]
+        } else {
+            input.split(',').collect()
+        };
+
+        // JS: if (choiceStrings.length > this.active.length) return this.emitChoiceError(...)
+        if choice_strings.len() > self.active.len() {
+            return Err(format!(
+                "Can't make choices: You sent choices for {} Pokémon, but this is a {} game!",
+                choice_strings.len(),
+                format!("{:?}", battle.game_type).to_lowercase()
+            ));
+        }
+
+        for choice_string in choice_strings {
+            self.choose_single(battle, choice_string.trim())?;
+        }
+
+        // JS: return !this.choice.error;
+        if !self.choice.error.is_empty() {
+            return Err(self.choice.error.clone());
+        }
+        Ok(true)
+    }
+
+    /// One comma-separated part of a choice (the body of the JS `for` loop above).
+    fn choose_single(&mut self, battle: &mut Battle, choice_string: &str) -> Result<(), String> {
+        // JS: let [choiceType, data] = Utils.splitFirst(choiceString.trim(), ' ');
+        let (choice_type, data) = match choice_string.split_once(char::is_whitespace) {
+            Some((t, d)) => (t, d.trim()),
+            None => (choice_string, ""),
+        };
+        if choice_type.is_empty() {
+            return Err("Empty choice".to_string());
+        }
+
+        match choice_type {
             "auto" | "default" => {
-                // JS: case 'auto':
-                // JS: case 'default':
-                // JS:     this.autoChoose();
-                // JS:     break;
                 self.auto_choose(battle);
-                Ok(true)
+                Ok(())
             }
             "pass" | "skip" => {
-                // JS: case 'pass':
-                // JS: case 'skip':
-                // JS:     if (data) return this.emitChoiceError(`Unrecognized data after "pass": ${data}`);
-                // JS:     if (!this.choosePass()) return false;
-                // JS:     break;
-                if parts.len() > 1 {
-                    return Err(format!("Unrecognized data after 'pass': {}", parts[1..].join(" ")));
+                if !data.is_empty() {
+                    return Err(format!("Unrecognized data after 'pass': {}", data));
                 }
-                self.choose_pass();
-                Ok(true)
+                if !self.choose_pass() {
+                    return Err("Can't pass: this Pokémon has to act or be replaced".to_string());
+                }
+                Ok(())
             }
             "switch" => {
-                // JS: case 'switch':
-                // JS:     this.chooseSwitch(data);
-                // JS:     break;
-                if parts.len() < 2 {
+                if data.is_empty() {
                     return Err("Switch requires target".to_string());
                 }
-                let target: usize = parts[1].parse().map_err(|_| "Invalid switch target")?;
-                self.choose_switch(target - 1)?; // 1-indexed in protocol
-                Ok(true)
+                let target: usize = data.parse().map_err(|_| "Invalid switch target".to_string())?;
+                if target == 0 {
+                    return Err("Invalid switch target".to_string());
+                }
+                self.choose_switch(target - 1) // 1-indexed in protocol
             }
-            "move" => {
-                // JS: case 'move':
-                // JS:     ...lots of parsing logic...
-                // JS:     if (!this.chooseMove(data, targetLoc, event)) return false;
-                // JS:     break;
-                if parts.len() < 2 {
-                    return Err("Move requires target".to_string());
-                }
-                let move_idx: usize = parts[1].parse().map_err(|_| "Invalid move")?;
-
-                // Parse event suffixes: terastallize, mega, dynamax, zmove, etc.
-                // JS equivalent: while(true) loop stripping suffixes from data
-                let mut has_tera = false;
-                let mut has_mega = false;
-                let mut has_dynamax = false;
-                let mut has_zmove = false;
-                let mut has_ultra = false;
-                for &suffix in &parts[2..] {
-                    match suffix {
-                        "terastallize" | "terastal" => has_tera = true,
-                        "mega" => has_mega = true,
-                        "megax" | "megay" => {
-                            return Err(format!("{} not supported in this parser", suffix));
-                        }
-                        "zmove" => has_zmove = true,
-                        "dynamax" | "gigantamax" | "max" => has_dynamax = true,
-                        "ultra" => has_ultra = true,
-                        _ => {
-                            return Err(format!("Unknown move suffix: {}", suffix));
-                        }
-                    }
-                }
-
-                let index = self.get_choice_index(false);
-                if let Some(Some(poke_idx)) = self.active.get(index) {
-                    if let Some(slot) = self.pokemon[*poke_idx].move_slots.get(move_idx - 1) {
-                        let move_id = slot.id.clone();
-                        let tera_param = if has_tera {
-                            self.pokemon[*poke_idx].tera_type.clone()
-                        } else {
-                            None
-                        };
-                        // Phase 2: mutable call — immutable borrows dropped
-                        self.choose_move(
-                            battle, move_id, None, has_mega || has_ultra,
-                            if has_zmove { Some(String::new()) } else { None },
-                            if has_dynamax { Some(String::new()) } else { None },
-                            tera_param,
-                        )?;
-                        Ok(true)
-                    } else {
-                        Err("Invalid move index".to_string())
-                    }
-                } else {
-                    Err("No active Pokemon".to_string())
-                }
-            }
+            "move" => self.choose_move_from_text(battle, data),
             "team" => {
-                // JS: case 'team':
-                // JS:     if (!this.chooseTeam(data)) return false;
-                // JS:     break;
-                let positions: Result<Vec<usize>, _> = parts[1..]
-                    .iter()
-                    .map(|s| s.parse::<usize>().map(|n| n - 1))
+                let positions: Result<Vec<usize>, _> = data
+                    .split_whitespace()
+                    .map(|s| s.parse::<usize>().map(|n| n.wrapping_sub(1)))
                     .collect();
                 match positions {
-                    Ok(pos) => {
-                        self.choose_team(pos)?;
-                        Ok(true)
-                    }
+                    Ok(pos) => self.choose_team(pos),
                     Err(_) => Err("Invalid team positions".to_string()),
                 }
             }
             "shift" => {
-                // JS: case 'shift':
-                // JS:     if (data) return this.emitChoiceError(`Unrecognized data after "shift": ${data}`);
-                // JS:     if (!this.chooseShift()) return false;
-                // JS:     break;
-                if parts.len() > 1 {
-                    return Err(format!("Unrecognized data after 'shift': {}", parts[1..].join(" ")));
+                if !data.is_empty() {
+                    return Err(format!("Unrecognized data after 'shift': {}", data));
                 }
-                self.choose_shift()?;
-                Ok(true)
+                self.choose_shift()
             }
             _ => {
-                // JS: default:
-                // JS:     this.emitChoiceError(`Unrecognized choice: ${choiceString}`);
-                // JS:     break;
-                self.emit_choice_error(&format!("Unrecognized choice: {}", input));
-                Err(format!("Unknown choice: {}", parts[0]))
+                let msg = format!("Unrecognized choice: {}", choice_string);
+                self.emit_choice_error(&msg);
+                Err(msg)
             }
         }
+    }
+
+    /// Parses `"<index> [+-]<target> [mega|zmove|ultra|dynamax|terastallize]"` like the JS
+    /// `case 'move'` loop: trailing tokens are peeled off from the end, in any order.
+    fn choose_move_from_text(&mut self, battle: &mut Battle, data: &str) -> Result<(), String> {
+        let original = data;
+        let conflict = || format!("Conflicting arguments for 'move': {}", original);
+
+        let mut tokens: Vec<&str> = data.split_whitespace().collect();
+        let mut target_loc: Option<i8> = None;
+        let mut event: Option<&str> = None;
+
+        while tokens.len() > 1 {
+            let last = tokens[tokens.len() - 1];
+            // JS: /\s(?:-|\+)?[1-3]$/ -> target location
+            let digits = last.trim_start_matches(['+', '-']);
+            let is_target = last.len() - digits.len() <= 1
+                && digits.len() == 1
+                && matches!(digits, "1" | "2" | "3");
+            if is_target {
+                if target_loc.is_some() {
+                    return Err(conflict());
+                }
+                target_loc = Some(last.parse::<i8>().map_err(|_| conflict())?);
+            } else {
+                let ev = match last {
+                    "mega" => "mega",
+                    "megax" | "megay" => return Err(format!("{} not supported in this parser", last)),
+                    "zmove" => "zmove",
+                    "ultra" => "ultra",
+                    "dynamax" | "gigantamax" | "max" => "dynamax",
+                    "terastal" | "terastallize" => "terastallize",
+                    _ => return Err(format!("Unknown move suffix: {}", last)),
+                };
+                if event.is_some() {
+                    return Err(conflict());
+                }
+                event = Some(ev);
+            }
+            tokens.pop();
+        }
+
+        let move_idx: usize = tokens
+            .first()
+            .and_then(|t| t.parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .ok_or_else(|| "Invalid move".to_string())?;
+
+        let index = self.get_choice_index(false);
+        let Some(Some(poke_idx)) = self.active.get(index).copied() else {
+            return Err("No active Pokemon".to_string());
+        };
+        let Some(slot) = self.pokemon[poke_idx].move_slots.get(move_idx - 1) else {
+            return Err("Invalid move index".to_string());
+        };
+        let move_id = slot.id.clone();
+        let tera_param = if event == Some("terastallize") {
+            self.pokemon[poke_idx].tera_type.clone()
+        } else {
+            None
+        };
+        self.choose_move(
+            battle,
+            move_id,
+            target_loc,
+            matches!(event, Some("mega") | Some("ultra")),
+            if event == Some("zmove") { Some(String::new()) } else { None },
+            if event == Some("dynamax") { Some(String::new()) } else { None },
+            tera_param,
+        )
     }
 }

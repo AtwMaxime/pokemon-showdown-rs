@@ -95,6 +95,16 @@ impl Side {
                             break; // No fainted Pokemon found for revival
                         }
                     } else {
+                        // JS chooseSwitch(): if (!this.choice.forcedSwitchesLeft) return this.choosePass();
+                        // More empty slots than bench Pokemon: the remaining slots pass.
+                        if self.choice.forced_switches_left == 0 && self.choice.forced_passes_left > 0 {
+                            if !self.choose_pass() {
+                                break;
+                            }
+                            iterations += 1;
+                            continue;
+                        }
+
                         // Normal switch case: find first non-fainted Pokemon starting at active.length
                         // JavaScript iterates through pokemon array starting at active.length.
                         // Since JavaScript physically reorders the array when switching,
