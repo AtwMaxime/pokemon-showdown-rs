@@ -1,5 +1,11 @@
 # Pokemon Showdown - Rust Port
 
+> **Fork notes:** this fork is the battle engine of [CynthAI_v2](https://github.com/AtwMaxime/CynthAI_v2), a deep RL agent for Gen 9 Random Battles.
+> It is based on upstream [`vjeux/pokemon-showdown-rs`](https://github.com/vjeux/pokemon-showdown-rs) (January 2026) and adds:
+> - Terastallization and Tera Stellar mechanics (Gen 9)
+> - Fixes to choice parsing, error propagation and switch handling
+> - Null-safe serde deserializers, enabling JSON round-trip cloning of battle state
+
 A high-performance Rust implementation of the [Pokemon Showdown](https://pokemonshowdown.com/) battle simulator.
 
 ## Overview
